@@ -16,6 +16,7 @@
 
 require 'weel'
 require 'digest/sha1'
+require 'concurrent'
 
 class StreamPoint
   attr_accessor :value, :timestamp, :source, :meta, :id
@@ -77,20 +78,22 @@ module CPEE
   module Logging
 
     # Forward event to subscriptions
+    # Runs on its own bounded pool, so slow subscribers never block log writing;
+    # when the queue is full, notifications are discarded.
     def self::notify(opts,topic,event_name,payload)
-      opts[:subscriptions].each do |e,urls|
-        if e == topic + '/' + event_name
-          urls.each do |url|
-            EM.defer do
-              client = Riddl::Client.new(url)
-              client.post [
-                Riddl::Parameter::Simple::new('type','event'),
-                Riddl::Parameter::Simple::new('topic',topic),
-                Riddl::Parameter::Simple::new('event',event_name),
-                Riddl::Parameter::Complex::new('notification','application/json',payload)
-              ]
-            end
-          end
+      urls = opts[:subscriptions][topic + '/' + event_name] or return
+      urls.each do |url|
+        opts[:notification_pool].value.post do
+          Riddl::Client.new(url, nil,
+            :ignore_response => true,
+            :timeout         => opts[:notification_timeout],
+            :connecttimeout  => opts[:notification_connecttimeout]
+          ).post [
+            Riddl::Parameter::Simple::new('type','event'),
+            Riddl::Parameter::Simple::new('topic',topic),
+            Riddl::Parameter::Simple::new('event',event_name),
+            Riddl::Parameter::Complex::new('notification','application/json',payload)
+          ]
         end
       end
     end
@@ -243,18 +246,16 @@ module CPEE
               CPEE::Logging::merge_val(event['stream:datastream'],val,pid,source)
             end
             if event['stream:datastream'] && event['stream:datastream'].any?
-              EM.defer do
-                self::notify(
-                  opts,
-                  'stream',
-                  'extraction',
-                  notification.merge(
-                    'topic'=>'stream',
-                    'name'=>'extraction',
-                    'datastream'=>event['stream:datastream']
-                  ).to_json
-                )
-              end
+              self::notify(
+                opts,
+                'stream',
+                'extraction',
+                notification.merge(
+                  'topic'=>'stream',
+                  'name'=>'extraction',
+                  'datastream'=>event['stream:datastream']
+                ).to_json
+              )
             end
           end
 
@@ -270,18 +271,16 @@ module CPEE
               end
               if te['stream:datastream'] && te['stream:datastream'].any?
                 te['cpee:lifecycle:transition'] = 'stream/data'
-                EM.defer do
-                  self::notify(
-                    opts,
-                    'stream',
-                    'extraction',
-                    notification.merge(
-                      'topic'=>'stream',
-                      'name'=>'extraction',
-                      'datastream'=>te['stream:datastream']
-                    ).to_json
-                  )
-                end
+                self::notify(
+                  opts,
+                  'stream',
+                  'extraction',
+                  notification.merge(
+                    'topic'=>'stream',
+                    'name'=>'extraction',
+                    'datastream'=>te['stream:datastream']
+                  ).to_json
+                )
               end
             end
           end

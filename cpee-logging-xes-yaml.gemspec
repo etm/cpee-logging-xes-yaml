@@ -20,9 +20,10 @@ Gem::Specification.new do |s|
   s.email            = 'juergen.mangler@gmail.com'
   s.homepage         = 'http://cpee.org/'
 
-  s.add_runtime_dependency 'riddl', '~> 1.0'
+  s.add_runtime_dependency 'riddl', '~> 1.0', '>= 1.0.24'
   s.add_runtime_dependency 'json', '~> 2.1'
   s.add_runtime_dependency 'csv', '~> 3.3'
   s.add_runtime_dependency 'cpee', '~> 2.1', '>= 2.1.86'
   s.add_runtime_dependency 'msgpack', '~> 1.7', '>= 1.7.2'
+  s.add_runtime_dependency 'concurrent-ruby', '~> 1.3'
 end

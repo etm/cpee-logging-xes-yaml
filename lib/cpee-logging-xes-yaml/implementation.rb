@@ -258,9 +258,7 @@ module CPEE
           File.open(File.join(opts[:log_dir],@h['CPEE_INSTANCE_UUID']+'.xes.header'),'w'){|f| f.puts log.to_yaml}
         end
 
-        EM.defer do
-          CPEE::Logging::forward opts, topic, event_name, payload
-        end if type == 'event'
+        CPEE::Logging::forward opts, topic, event_name, payload if type == 'event'
         EM.defer do
           CPEE::Logging::doc opts, topic, event_name, payload
         end
@@ -328,6 +326,19 @@ module CPEE
       opts[:subscriptions]     =  {}
 
       opts[:sse_keepalive_frequency]    ||= 10
+
+      # subscriber notifications: own pool, bounded queue (full -> discard), timeouts in seconds
+      opts[:notification_threads]        ||= 32
+      opts[:notification_queue]          ||= 10000
+      opts[:notification_timeout]        ||= 10
+      opts[:notification_connecttimeout] ||= 5
+      opts[:notification_pool]           =  Concurrent::Delay.new do # lazy: config is merged after implementation(opts) ran
+        Concurrent::FixedThreadPool.new(
+          opts[:notification_threads],
+          :max_queue       => opts[:notification_queue],
+          :fallback_policy => :discard
+        )
+      end
 
       Dir.glob(File.join(opts[:notifications_dir],'*','subscription.xml')).each do |f|
         XML::Smart::open_unprotected(f) do |doc|
